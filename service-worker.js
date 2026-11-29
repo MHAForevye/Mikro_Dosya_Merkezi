@@ -1,6 +1,6 @@
 /* Yeni sürüm yayınlarken CACHE adını artır. */
-const CACHE = 'mikro-shell-v2';
-const SHELL = ['./', './index.html', './manifest.webmanifest', './css/style.css', './js/core.js', './js/pdf-editor.js', './js/office.js', './js/editors.js'];
+const CACHE = 'mikro-shell-v3';
+const SHELL = ['./', './index.html', './manifest.webmanifest', './css/style.css', './js/core.js', './js/pdf-editor.js', './js/office.js', './js/editors.js', './forevye-id.js', './forevye-subscriptions.js'];
 const ENGINE_HOSTS = ['cdnjs.cloudflare.com', 'cdn.sheetjs.com'];
 
 self.addEventListener('install', e => e.waitUntil(
