@@ -250,41 +250,105 @@
     return function () { listeners = listeners.filter(function (x) { return x !== fn; }); };
   }
 
-  var host = null, shadow = null, panelOpen = false;
+  var host = null, shadow = null, panelOpen = false, placementObserver = null;
+  var triggerSelector = (script && script.getAttribute('data-trigger-selector') || '').trim();
+  function visible(el) {
+    if (!el || !el.getClientRects || !el.getClientRects().length) return false;
+    var cs = window.getComputedStyle ? window.getComputedStyle(el) : null;
+    return !cs || (cs.display !== 'none' && cs.visibility !== 'hidden' && cs.opacity !== '0');
+  }
+  function findTrigger() {
+    if (!triggerSelector) return null;
+    var selectors = triggerSelector.split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+    for (var i = 0; i < selectors.length; i++) {
+      try {
+        var nodes = document.querySelectorAll(selectors[i]);
+        for (var j = 0; j < nodes.length; j++) if (visible(nodes[j])) return nodes[j];
+      } catch (_) {}
+    }
+    return null;
+  }
+  function placeLauncher() {
+    if (!host || window.top !== window) return false;
+    var target = findTrigger();
+    if (!target) return false;
+    if (host.parentNode !== target.parentNode || host.previousElementSibling !== target) target.insertAdjacentElement('afterend', host);
+    host.classList.remove('floating');
+    host.style.display = '';
+    if (placementObserver) { placementObserver.disconnect(); placementObserver = null; }
+    return true;
+  }
+  function fallbackPlacement() {
+    if (!host || placeLauncher()) return;
+    host.classList.add('floating');
+    host.style.display = '';
+  }
+  function setPanelOpen(next) {
+    panelOpen = !!next;
+    render();
+    try { window.dispatchEvent(new CustomEvent(panelOpen ? 'forevye-id:panel-open' : 'forevye-id:panel-close', { detail: { app: appId } })); } catch (_) {}
+    if (panelOpen) window.requestAnimationFrame(positionPanel);
+  }
+  function positionPanel() {
+    if (!shadow || !panelOpen) return;
+    var launcher = shadow.querySelector('.launcher');
+    var panel = shadow.querySelector('.panel');
+    if (!launcher || !panel) return;
+    var rect = launcher.getBoundingClientRect();
+    var width = Math.max(260, Math.min(410, window.innerWidth - 24));
+    var maxHeight = Math.min(Math.round(window.innerHeight * 0.78), 720);
+    var left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
+    var top = rect.bottom + 8;
+    if (top + maxHeight > window.innerHeight - 12) top = Math.max(12, rect.top - maxHeight - 8);
+    panel.style.width = width + 'px';
+    panel.style.left = left + 'px';
+    panel.style.top = top + 'px';
+    panel.style.maxHeight = maxHeight + 'px';
+  }
   function mount() {
-    if (host || !document.body) return;
-    host = document.createElement('div');
+    // The QR placer is embedded by MikroQR; keep its ID client/API available but
+    // render only one launcher in the top-level app.
+    if (host || !document.body || window.top !== window) return;
+    host = document.createElement('span');
     host.id = 'forevye-id-bridge';
     host.setAttribute('aria-live', 'polite');
+    host.style.display = 'none';
     shadow = host.attachShadow({ mode: 'open' });
     shadow.innerHTML = `
       <style>
-        :host{all:initial;position:fixed;left:max(14px,env(safe-area-inset-left));bottom:calc(14px + env(safe-area-inset-bottom));z-index:2147483000;color:#f5f7fb;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;font-size:13px;line-height:1.4}
+        :host{all:initial;position:relative;display:inline-flex;vertical-align:middle;z-index:2147483000;margin-inline-start:10px;color:#f5f7fb;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;font-size:13px;line-height:1.4}
+        :host(.floating){position:fixed;top:max(12px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));margin:0}
         *{box-sizing:border-box}button{font:inherit;cursor:pointer;border:0}
-        .launcher{height:42px;display:flex;align-items:center;gap:9px;padding:0 14px;border:1px solid rgba(255,255,255,.18);border-radius:999px;background:rgba(18,22,31,.94);color:#f5f7fb;box-shadow:0 8px 28px rgba(0,0,0,.25);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);font-weight:700;letter-spacing:.01em}
-        .mark{width:22px;height:22px;display:grid;place-items:center;border-radius:7px;background:linear-gradient(145deg,#f1d49a,#b47b3e);color:#171717;font-size:12px;font-weight:900}
-        .dot{width:7px;height:7px;border-radius:50%;background:#9aa3b2}.dot.on{background:#43d18b;box-shadow:0 0 0 3px rgba(67,209,139,.14)}
-        .panel{position:absolute;left:0;bottom:52px;width:min(310px,calc(100vw - 28px));padding:15px;border:1px solid rgba(255,255,255,.14);border-radius:16px;background:rgba(17,21,30,.97);box-shadow:0 18px 55px rgba(0,0,0,.36);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
-        .top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}.title{font-weight:800;font-size:14px;letter-spacing:.02em}.close{width:28px;height:28px;border-radius:8px;background:rgba(255,255,255,.08);color:#e9edf5;font-size:18px}
-        .muted{color:#aab4c4;font-size:12px}.user{font-weight:700;color:#fff;font-size:14px;overflow-wrap:anywhere}.id{display:block;margin-top:4px;color:#d6c39d;font:11px ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere}
+        .launcher{height:32px;min-width:64px;display:inline-flex;align-items:center;justify-content:center;gap:9px;padding:0 11px;border:1px solid rgba(160,170,185,.28);border-radius:999px;background:rgba(22,27,37,.94);color:#f5f7fb;box-shadow:0 3px 14px rgba(0,0,0,.16);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);font-weight:800;letter-spacing:.025em;font-size:12px;white-space:nowrap}
+        .launcher:hover{border-color:rgba(220,190,135,.72);background:rgba(32,37,48,.98)}
+        .dot{width:8px;height:8px;flex:0 0 8px;border-radius:50%;background:#f4c44e;box-shadow:0 0 0 3px rgba(244,196,78,.15),0 0 10px rgba(244,196,78,.5)}
+        .dot.on{background:#43d18b;box-shadow:0 0 0 3px rgba(67,209,139,.16),0 0 12px rgba(67,209,139,.78)}
+        .panel{position:fixed;z-index:2147483001;width:min(410px,calc(100vw - 24px));max-height:78vh;overflow:auto;overscroll-behavior:contain;padding:15px;border:1px solid rgba(255,255,255,.15);border-radius:17px;background:rgba(17,21,30,.985);color:#f5f7fb;box-shadow:0 18px 55px rgba(0,0,0,.4);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+        .panel[hidden]{display:none!important}.panel-top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}.panel-title{font-weight:850;font-size:14px;letter-spacing:.025em}.close{width:28px;height:28px;border-radius:8px;background:rgba(255,255,255,.09);color:#e9edf5;font-size:19px;line-height:1}
+        .section-kicker{color:#d9bf8d;font-size:10px;font-weight:850;letter-spacing:.12em;text-transform:uppercase;margin:0 0 8px}
+        .muted{color:#aab4c4;font-size:12px}.user{font-weight:750;color:#fff;font-size:14px;overflow-wrap:anywhere}.id{display:block;margin-top:4px;color:#d6c39d;font:11px ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere}
         .error{margin:8px 0;color:#ffb6ad;font-size:12px}.actions{display:grid;gap:7px;margin-top:12px}
-        .action{width:100%;min-height:36px;padding:8px 11px;border-radius:9px;background:#d4b37d;color:#171717;font-weight:750;text-align:center}
-        .action.secondary{background:rgba(255,255,255,.09);color:#edf1f7;font-weight:600}.action.danger{color:#ffb9b4;background:rgba(255,105,97,.12)}
-        [hidden]{display:none!important}
+        .action{width:100%;min-height:35px;padding:8px 11px;border-radius:9px;background:#d4b37d;color:#171717;font-weight:800;text-align:center}
+        .action.secondary{background:rgba(255,255,255,.09);color:#edf1f7;font-weight:650}.action.danger{color:#ffb9b4;background:rgba(255,105,97,.12)}
+        .pass-divider{height:1px;background:rgba(255,255,255,.12);margin:15px 0 13px}.pass-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px}.pass-heading strong{font-size:12px;letter-spacing:.08em}.pass-heading span{color:#aab4c4;font-size:10px}
         @media(prefers-reduced-motion:no-preference){.panel{animation:pop .14s ease-out}@keyframes pop{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}}
       </style>
-      <button class="launcher" type="button" aria-expanded="false" aria-label="FOREVYE ID hesabı"><span class="mark">F</span><span>FOREVYE ID</span><span class="dot"></span></button>
+      <button class="launcher" type="button" aria-expanded="false" aria-label="F-ID: FOREVYE ID ve PASS"><span>F-ID</span><span class="dot"></span></button>
       <section class="panel" hidden>
-        <div class="top"><div class="title">Ortak kimlik hesabı</div><button class="close" type="button" aria-label="Kapat">×</button></div>
+        <div class="panel-top"><div class="panel-title">FOREVYE · F-ID</div><button class="close" type="button" aria-label="Kapat">×</button></div>
+        <div class="section-kicker">Hesap bağlantısı</div>
         <div class="body"></div><div class="error" role="status"></div><div class="actions"></div>
+        <div class="pass-divider"></div>
+        <div class="pass-heading"><strong>PASS HİZMETLERİ</strong><span>ID hesabına bağlı</span></div>
+        <div class="pass-slot"><div class="muted">PASS bilgileri yükleniyor…</div></div>
       </section>`;
     document.body.appendChild(host);
-    shadow.querySelector('.launcher').addEventListener('click', function () { panelOpen = !panelOpen; render(); });
-    shadow.querySelector('.close').addEventListener('click', function () { panelOpen = false; render(); });
+    shadow.querySelector('.launcher').addEventListener('click', function () { setPanelOpen(!panelOpen); });
+    shadow.querySelector('.close').addEventListener('click', function () { setPanelOpen(false); });
     shadow.addEventListener('click', function (event) {
       var action = event.target && event.target.getAttribute && event.target.getAttribute('data-action');
       if (!action) return;
-      if (action === 'connect') connect().catch(function (e) { publish('error', state.user, e.message); panelOpen = true; });
+      if (action === 'connect') connect().catch(function (e) { publish('error', state.user, e.message); panelOpen = true; render(); });
       if (action === 'disconnect') disconnect().catch(function (e) { publish('error', state.user, e.message); });
       if (action === 'profile') window.open(ID_SITE_URL + '#/profil', '_blank', 'noopener');
       if (action === 'apps') window.open(ID_SITE_URL + '#/uygulamalar', '_blank', 'noopener');
@@ -295,12 +359,24 @@
         }
       }
     });
+    placeLauncher();
+    if (!placeLauncher() && window.MutationObserver) {
+      placementObserver = new MutationObserver(function () { if (placeLauncher()) return; });
+      placementObserver.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+      window.setTimeout(fallbackPlacement, 2600);
+    } else if (host.style.display === 'none') fallbackPlacement();
     render();
+    document.addEventListener('pointerdown', function (event) {
+      if (!panelOpen || !host) return;
+      var path = event.composedPath ? event.composedPath() : [];
+      if (path.indexOf(host) === -1) setPanelOpen(false);
+    });
   }
   function render() {
     if (!shadow) return;
     var user = state.user || storedUser();
-    var connected = !!(user && user.userId && tokens() && tokens().accessToken);
+    var currentTokens = tokens();
+    var connected = !!(user && user.userId && currentTokens && currentTokens.accessToken);
     var launcher = shadow.querySelector('.launcher');
     var dot = shadow.querySelector('.dot');
     var panel = shadow.querySelector('.panel');
@@ -319,12 +395,12 @@
       body.querySelector('.id').textContent = user.userId;
       actions.innerHTML = '<button class="action" type="button" data-action="apps">Bağlı uygulama izinlerini yönet</button><button class="action secondary" type="button" data-action="copy">Ortak User ID’yi kopyala</button><button class="action danger" type="button" data-action="disconnect">Bu cihazdaki uygulama oturumunu kapat</button>';
     } else {
-      body.innerHTML = '<div class="muted">Bu uygulama henüz bir FOREVYE ID hesabına bağlanmadı. Tek hesabınla güvenli şekilde giriş yap; parolan uygulamaya aktarılmaz.</div>';
+      body.innerHTML = '<div class="muted">Bu uygulama henüz FOREVYE ID hesabına bağlanmadı. Tek hesabınla güvenli şekilde giriş yap; parolan uygulamaya aktarılmaz.</div>';
       actions.innerHTML = '<button class="action" type="button" data-action="connect">FOREVYE ID ile bağlan</button><button class="action secondary" type="button" data-action="profile">FOREVYE ID hesabını aç</button>';
     }
     error.textContent = state.error || '';
+    if (panelOpen) positionPanel();
   }
-
   var api = {
     appId: appId,
     ready: ready,
@@ -342,7 +418,11 @@
     subscriptionCatalog: subscriptionCatalog,
     subscriptionState: subscriptionState,
     purchaseSubscription: purchaseSubscription,
-    has: has
+    has: has,
+    getPassSlot: function () { return shadow && shadow.querySelector('.pass-slot'); },
+    isPanelOpen: function () { return panelOpen; },
+    openPanel: function () { setPanelOpen(true); },
+    closePanel: function () { setPanelOpen(false); }
   };
   window.FOREVYE_ID = api;
 
