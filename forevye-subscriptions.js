@@ -1,4 +1,4 @@
-/* FOREVYE ID — PASS/Plus/Premium controls embedded in the F-ID panel. */
+/* FOREVYE ID — PASS/Plus/Premium controls embedded in the FiD panel. */
 (function () {
   'use strict';
   function start() {
@@ -88,7 +88,7 @@
           if (ID.appId === 'retro-camera' && window.RP && window.RP.syncAccountSubscription) await window.RP.syncAccountSubscription();
         } else if (ID.appId === 'cevaplar-kitabi') { window.CEVAPLAR_KITABI_PLUS = false; window.CEVAPLAR_KITABI_CHECKED = true; }
         if (!ID.isAuthenticated()) {
-          content.innerHTML = '<p>Plus ve Premium üyelikleri aynı F-ID hesabına bağlanır. Önce F-ID hesabını bağlayarak bu uygulamanın üyeliklerini yönetebilirsin. Ücretsiz özellikler açık kalır.</p><button class="login" type="button">Önce F-ID hesabını bağla</button>' + legacyActionHtml();
+          content.innerHTML = '<p>Plus ve Premium üyelikleri aynı FiD hesabına bağlanır. Önce FiD hesabını bağlayarak bu uygulamanın üyeliklerini yönetebilirsin. Ücretsiz özellikler açık kalır.</p><button class="login" type="button">Önce FiD hesabını bağla</button>' + legacyActionHtml();
           content.querySelector('.login').onclick = function () { ID.connect().catch(function (e) { content.insertAdjacentHTML('beforeend','<p class="err">'+esc(e.message)+'</p>'); }); };
           bindLegacyAction(content);
           return;
@@ -136,7 +136,7 @@
       if (ID.isPanelOpen && ID.isPanelOpen()) render();
     });
     window.addEventListener('forevye-subscriptions:open', function () { ID.openPanel(); });
-    shell('<p>F-ID hesabını bağladığında bu uygulamanın Plus/Premium seçenekleri burada görünür.</p>');
+    shell('<p>FiD hesabını bağladığında bu uygulamanın Plus/Premium seçenekleri burada görünür.</p>');
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
   else start();
